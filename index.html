@@ -1,80 +1,89 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>Ballerina Precision V26 - Precizno Praćenje</title>
+  <title>Ballerina Precision</title>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
   <style>
+    /* Stilovi za tamni interfejs i vizuelni identitet aplikacije */
     body { font-family: sans-serif; text-align: center; background: #000; color: #fff; margin: 0; overflow-x: hidden; }
-    .display-row { display: flex; justify-content: center; align-items: center; gap: 15px; padding: 15px; background: #111; border-bottom: 2px solid #333; }
+    .display-row { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 10px; background: #111; border-bottom: 2px solid #333; height: 160px; }
+    .session-btn { padding: 12px 20px; font-size: 14px; font-weight: bold; border-radius: 30px; cursor: pointer; border: none; transition: 0.3s; margin: 5px; min-width: 180px; }
+    .btn-start { background: #00ff44; color: #000; box-shadow: 0 0 15px rgba(0,255,68,0.4); }
+    .btn-stop { background: #ff4444; color: #fff; animation: blink 1s infinite; }
+    .btn-bg { background: #555; color: #fff; }
+    @keyframes blink { 50% { opacity: 0.8; } }
     
-    /* Stilovi za dugmad sesije i snimanja */
-    .session-btn { 
-      padding: 12px 25px; font-size: 16px; font-weight: bold; border-radius: 30px; 
-      cursor: pointer; border: none; transition: all 0.3s; min-width: 160px;
-    }
-    .btn-start { background: #00ff44; color: #000; }
-    .btn-stop { background: #ffaa00; color: #000; }
-    .btn-rec { background: #333; color: #fff; border: 1px solid #555; }
-    .btn-rec.active-rec { background: #ff4444; color: #fff; border-color: #ff0000; animation: blink 1s infinite; }
-
-    @keyframes blink { 50% { opacity: 0.6; } }
-
-    /* Kartice za prikaz podataka */
-    .card { padding: 10px 15px; border-radius: 8px; background: #222; min-width: 220px; border: 2px solid #444; position: relative; }
+    /* Stilovi za kartice sa podacima (leva i desna noga) */
+    .card { padding: 8px 12px; border-radius: 12px; background: #222; min-width: 200px; border: 2px solid #444; position: relative; height: 140px; display: flex; flex-direction: column; justify-content: center; }
     .card.inactive { opacity: 0.15; filter: grayscale(1); }
-    .card.active-measuring { border-color: #00ff44; box-shadow: 0 0 20px rgba(0,255,68,0.4); }
-    .paused-mode .card { opacity: 0.4; }
-    
+    .card.active-measuring { border-color: #00ff44; box-shadow: 0 0 20px rgba(0,255,68,0.3); }
     .left { border-top: 5px solid #00fbff; }
     .right { border-top: 5px solid #ff00ea; }
-    .val-main { font-size: 50px; font-weight: bold; color: #fff; margin: 5px 0; }
-    .rom-row { display: flex; justify-content: space-around; border-top: 1px solid #444; padding-top: 8px; margin-top: 5px; }
-    .rom-num { font-size: 18px; font-weight: bold; }
-    .rep-container { background: #333; border-radius: 5px; padding: 8px; margin-top: 10px; border: 1px solid #555; }
-    .rep-count { font-size: 36px; font-weight: bold; color: #fff200; }
+    .val-main { font-size: 40px; font-weight: bold; margin: 2px 0; line-height: 1; }
+    .rom-row { display: flex; justify-content: space-around; font-size: 12px; border-top: 1px solid #444; padding-top: 5px; margin-top: 5px; }
     
-    #output_canvas { max-width: 95%; height: auto; margin: 15px auto; border-radius: 12px; }
+    /* Upozorenje za "Sickling" (uvrtanje stopala) */
+    .sickle-box { height: 18px; margin: 2px 0; }
+    .sickle-text { color: #ff4444; font-size: 12px; font-weight: bold; visibility: hidden; }
+    .is-sickling .sickle-text { visibility: visible; }
+    
+    /* Panel za krajnji izveštaj */
+    #analysis-panel { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(10,10,10,0.98); padding: 25px; border-radius: 20px; border: 2px solid #00ff44; z-index: 1000; width: 90%; max-width: 800px; box-shadow: 0 0 100px #000; }
+    .chart-container { height: 250px; margin-top: 20px; }
+    #output_canvas { max-width: 95%; height: auto; border-radius: 15px; margin: 10px 0; border: 1px solid #333; }
     #webcam { display: none; }
-    .status-banner { background: #fff200; color: #000; font-weight: bold; padding: 5px; font-size: 12px; display: none; }
-    .paused-mode .status-banner { display: block; }
+    .paused-mode .card { opacity: 0.4; }
   </style>
 </head>
 <body id="main-body" class="paused-mode">
 
-  <div class="status-banner">MERENJE PAUZIRANO - PRITISNITE START ZA BROJANJE PONAVLJANJA</div>
+  <div id="analysis-panel">
+      <h2 style="color:#00ff44; margin:0 0 15px 0;">IZVEŠTAJ SESIJE</h2>
+      <div style="display:flex; justify-content: space-around; margin-bottom: 15px;">
+          <div>
+            <h4 style="color:#00fbff; margin:0;">LEVA</h4>
+            <p>Point: <span id="sym-l-min">0</span>° | Flex: <span id="sym-l-max">0</span>°</p>
+            <p>Reps: <span id="sym-l-reps">0</span></p>
+          </div>
+          <div style="border-left: 1px solid #444; padding-left: 20px;">
+            <h4 style="color:#ff00ea; margin:0;">DESNA</h4>
+            <p>Point: <span id="sym-r-min">0</span>° | Flex: <span id="sym-r-max">0</span>°</p>
+            <p>Reps: <span id="sym-r-reps">0</span></p>
+          </div>
+      </div>
+      <div class="chart-container"><canvas id="sessionChart"></canvas></div>
+      <button class="session-btn btn-start" style="margin-top:20px;" onclick="closeAnalysis()">ZATVORI</button>
+  </div>
 
   <div class="display-row">
     <div id="l-card" class="card left">
-      <div style="font-size:10px; color:#aaa; text-align: left;">LEVA NOGA</div>
+      <div style="font-size:10px; color:#888;">LEVA NOGA</div>
       <div id="l-val" class="val-main">--</div>
+      <div class="sickle-box"><span class="sickle-text">⚠ SICKLING!</span></div>
       <div class="rom-row">
-        <div>MIN: <span id="l-min" class="rom-num" style="color:#ff4444">--</span></div>
-        <div>MAX: <span id="l-max" class="rom-num" style="color:#00fbff">--</span></div>
+        <span>POINT: <span id="l-min">--</span></span>
+        <span>FLEX: <span id="l-max">--</span></span>
       </div>
-      <div class="rep-container">
-        <span id="l-count" class="rep-count">0</span>
-      </div>
+      <div style="font-size:20px; font-weight:bold; color:#fff200;" id="l-count">0</div>
     </div>
 
-    <div class="btn-group" style="display: flex; flex-direction: column; gap: 8px;">
-      <button id="rec-btn" class="session-btn btn-rec" onclick="toggleRecording()">🔴 SNIMI VIDEO</button>
-      <button id="session-toggle" class="session-btn btn-start" onclick="toggleSession()">START SESIJA</button>
-      <button class="session-btn" style="background: #222; color: #888; font-size: 11px; min-width: 100px; padding: 5px;" onclick="location.reload()">RESETUJ SVE</button>
+    <div class="btn-group" style="display:flex; flex-direction:column;">
+      <button class="session-btn btn-bg" onclick="captureBackground()">1. KALIBRACIJA PODA</button>
+      <button id="session-toggle" class="session-btn btn-start" onclick="toggleSession()">2. POČNI TRENING (REC)</button>
     </div>
 
     <div id="r-card" class="card right">
-      <div style="font-size:10px; color:#aaa; text-align: left;">DESNA NOGA</div>
+      <div style="font-size:10px; color:#888;">DESNA NOGA</div>
       <div id="r-val" class="val-main">--</div>
+      <div class="sickle-box"><span class="sickle-text">⚠ SICKLING!</span></div>
       <div class="rom-row">
-        <div>MIN: <span id="r-min" class="rom-num" style="color:#ff4444">--</span></div>
-        <div>MAX: <span id="r-max" class="rom-num" style="color:#00fbff">--</span></div>
+        <span>POINT: <span id="r-min">--</span></span>
+        <span>FLEX: <span id="r-max">--</span></span>
       </div>
-      <div class="rep-container">
-        <span id="r-count" class="rep-count">0</span>
-      </div>
+      <div style="font-size:20px; font-weight:bold; color:#fff200;" id="r-count">0</div>
     </div>
   </div>
   
@@ -84,153 +93,292 @@
   <script>
     const videoElement = document.getElementById('webcam');
     const canvasElement = document.getElementById('output_canvas');
-    const canvasCtx = canvasElement.getContext('2d');
+    const canvasCtx = canvasElement.getContext('2d', { willReadFrequently: true });
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
-    // --- PARAMETRI LOGIKE ---
-    const MIN_RANGE_TRIGGER = 20;  // Minimalni opseg za priznavanje ponavljanja
-    const SMOOTHING_FACTOR = 0.25; // Faktor stabilizacije (manje = sporije ali bez trzanja)
-    
-    let isSessionActive = false;
-    let isRecording = false;
-    let mediaRecorder, chunks = [];
+    // Globalne promenljive za praćenje sesije, snimanja i podataka
+    let isSessionActive = false, mediaRecorder, chunks = [], bgData = null;
+    let sessionData = []; let sessionChart = null;
 
-    // Objekat za praćenje statistike obe noge
+    // Objekat koji čuva sve statističke podatke za obe noge
     let stats = {
-      'l-val': { reps: 0, sMin: 999, sMax: 0, tMin: 999, tMax: 0, state: 'FLEXING', lastAngle: null },
-      'r-val': { reps: 0, sMin: 999, sMax: 0, tMin: 999, tMax: 0, state: 'FLEXING', lastAngle: null }
+      'l-val': { reps: 0, sMin: 999, sMax: 0, tMin: 999, tMax: 0, state: 'FLEXING', lastAngle: null, lastPos: null, velocity: 0, instep: 0, balance: 0, instepHistory: [], balHistory: [], filterBuffer: [] },
+      'r-val': { reps: 0, sMin: 999, sMax: 0, tMin: 999, tMax: 0, state: 'FLEXING', lastAngle: null, lastPos: null, velocity: 0, instep: 0, balance: 0, instepHistory: [], balHistory: [], filterBuffer: [] }
     };
 
-    // Funkcija za kontrolu snimanja videa
-    function toggleRecording() {
-      const recBtn = document.getElementById('rec-btn');
-      if(!isRecording) {
-        chunks = [];
-        const stream = canvasElement.captureStream(30);
-        mediaRecorder = new MediaRecorder(stream);
-        mediaRecorder.ondataavailable = e => chunks.push(e.data);
-        mediaRecorder.onstop = () => {
-          const a = document.createElement('a');
-          a.href = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
-          a.download = 'balerina_vezba.webm';
-          a.click();
-        };
-        mediaRecorder.start();
-        isRecording = true;
-        recBtn.innerText = "⏹ ZAUSTAVI SNIMANJE";
-        recBtn.classList.add('active-rec');
+    // Funkcija za zvučni signal pri uspešnom "point-u"
+    function playBeep() {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+    }
+
+    // Snimanje pozadine bez nogu radi preciznije detekcije kontura
+    function captureBackground() {
+      canvasCtx.drawImage(videoElement, 0, 0, 1280, 720);
+      bgData = canvasCtx.getImageData(0, 0, 1280, 720).data;
+      alert("Pozadina usnimljena!");
+    }
+
+    // Pokretanje ili zaustavljanje treninga i snimanja
+    function toggleSession() {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      if (!isSessionActive) {
+          startRecording();
+          isSessionActive = true;
+          sessionData = [];
+          document.getElementById('main-body').className = "";
+          document.getElementById('session-toggle').innerText = "STOP I SAČUVAJ";
+          document.getElementById('session-toggle').className = "session-btn btn-stop";
       } else {
-        mediaRecorder.stop();
-        isRecording = false;
-        recBtn.innerText = "🔴 SNIMI VIDEO";
-        recBtn.classList.remove('active-rec');
+          stopRecording();
+          isSessionActive = false;
+          saveTextReport();
+          showAnalysis();
+          document.getElementById('main-body').className = "paused-mode";
+          document.getElementById('session-toggle').innerText = "2. POČNI TRENING (REC)";
+          document.getElementById('session-toggle').className = "session-btn btn-start";
       }
     }
 
-    // Funkcija za aktivaciju/deaktivaciju merenja
-    function toggleSession() {
-      const btn = document.getElementById('session-toggle');
-      isSessionActive = !isSessionActive;
-      document.getElementById('main-body').className = isSessionActive ? "" : "paused-mode";
-      btn.innerText = isSessionActive ? "STOP SESIJA" : "START SESIJA";
-      btn.className = isSessionActive ? "session-btn btn-stop" : "session-btn btn-start";
+    // Kreiranje i preuzimanje tekstualnog fajla sa rezultatima
+    function saveTextReport() {
+      const now = new Date();
+      const avg = (arr) => arr.length ? (arr.reduce((a,b)=>a+b,0)/arr.length).toFixed(1) : 0;
+      let report = `BALLERINA PRECISION - IZVEŠTAJ TRENINGA\n`;
+      report += `Datum: ${now.toLocaleDateString()} ${now.toLocaleTimeString()}\n\n`;
+      ['l-val', 'r-val'].forEach(id => {
+          const side = id === 'l-val' ? 'LEVA NOGA' : 'DESNA NOGA';
+          report += `${side}:\n- Ponovci: ${stats[id].reps}\n- Point Max: ${stats[id].sMin === 999 ? 0 : stats[id].sMin}°\n- Flex Max: ${stats[id].sMax}°\n- Arch Avg: ${avg(stats[id].instepHistory)}%\n\n`;
+      });
+      const blob = new Blob([report], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `balerina_izvestaj.txt`; a.click();
     }
 
-    // Izračunavanje ugla između tri tačke
-    function get2DAngle(a, b, c) {
-      const angA = Math.atan2(a.y - b.y, a.x - b.x);
-      const angC = Math.atan2(c.y - b.y, c.x - b.x);
-      let angle = Math.abs((angA - angC) * (180 / Math.PI));
-      if (angle > 180) angle = 360 - angle;
-      return angle;
+    // Funkcije za snimanje video zapisa samog kanvasa
+    function startRecording() {
+      chunks = [];
+      const stream = canvasElement.captureStream(30);
+      mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = `video.webm`; a.click();
+      };
+      mediaRecorder.start();
     }
 
-    // Glavna logika za detekciju pokreta i filtriranje šuma
-    function processExercise(id, angle) {
-      if (!isSessionActive) return;
-      const s = stats[id];
-      const prefix = id.charAt(0);
+    function stopRecording() { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); }
 
-      // EMA (Exponential Moving Average) filter za stabilan prikaz ugla
-      if (s.lastAngle === null) s.lastAngle = angle;
-      const smoothAngle = Math.round((angle * SMOOTHING_FACTOR) + (s.lastAngle * (1 - SMOOTHING_FACTOR)));
-      s.lastAngle = smoothAngle;
+    // Prikaz modalnog prozora sa grafikonima nakon treninga
+    function showAnalysis() {
+        document.getElementById('sym-l-min').innerText = stats['l-val'].sMin === 999 ? 0 : stats['l-val'].sMin;
+        document.getElementById('sym-l-max').innerText = stats['l-val'].sMax;
+        document.getElementById('sym-r-min').innerText = stats['r-val'].sMin === 999 ? 0 : stats['r-val'].sMin;
+        document.getElementById('sym-r-max').innerText = stats['r-val'].sMax;
+        document.getElementById('sym-l-reps').innerText = stats['l-val'].reps;
+        document.getElementById('sym-r-reps').innerText = stats['r-val'].reps;
+        document.getElementById('analysis-panel').style.display = 'block';
+        initChart();
+    }
 
-      // Ažuriranje minimalnog i maksimalnog ugla u sesiji
+    function closeAnalysis() { document.getElementById('analysis-panel').style.display = 'none'; if (sessionChart) sessionChart.destroy(); }
+
+    // Inicijalizacija Chart.js grafikona
+    function initChart() {
+        const ctx = document.getElementById('sessionChart').getContext('2d');
+        sessionChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: sessionData.map((_, i) => i),
+                datasets: [{ label: 'Angle', data: sessionData, borderColor: '#00ff44', borderWidth: 2, pointRadius: 0 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 80, max: 150 } } }
+        });
+    }
+
+    // Kompleksna funkcija za analizu piksela, iscrtavanje kontura stopala i metrike svoda (arch)
+    function drawFootContourAndMetrics(currentFrame, ankle, toe, color, id) {
+        if (!bgData) return;
+        const box = 300, cX = Math.floor(ankle.x * 1280), cY = Math.floor(ankle.y * 720);
+        const sX = Math.max(0, cX - box/2), sY = Math.max(0, cY - box/2);
+        const cur = currentFrame.data;
+        const temp = document.createElement('canvas'); temp.width = box; temp.height = box;
+        const tCtx = temp.getContext('2d'); 
+        const mask = new Uint8Array(box * box);
+        let leftMass = 0, rightMass = 0, maxDepth = 0;
+        const boneVec = { x: (toe.x - ankle.x)*1280, y: (toe.y - ankle.y)*720 };
+        const boneLen = Math.sqrt(boneVec.x**2 + boneVec.y**2);
+
+        // Algoritam za oduzimanje pozadine i detekciju mase stopala
+        for (let y = 0; y < box; y++) {
+            for (let x = 0; x < box; x++) {
+                const gi = ((sY + y) * 1280 + (sX + x)) * 4;
+                const li = y * box + x;
+                const rD = Math.abs(cur[gi] - bgData[gi]);
+                const gD = Math.abs(cur[gi+1] - bgData[gi+1]);
+                const bD = Math.abs(cur[gi+2] - bgData[gi+2]);
+                const delta = (rD * 0.299 + gD * 0.587 + bD * 0.114);
+
+                if (delta > 40) {
+                    mask[li] = 1;
+                    const px = (sX + x) - ankle.x*1280, py = (sY + y) - ankle.y*720;
+                    const crossProd = (px * boneVec.y - py * boneVec.x) / (boneLen || 1);
+                    if (crossProd < 0) leftMass++; else rightMass++;
+                    maxDepth = Math.max(maxDepth, Math.abs(crossProd));
+                }
+            }
+        }
+        // Izračunavanje balansa i dubine risa (instep)
+        stats[id].balance = Math.round(((rightMass - leftMass) / (leftMass + rightMass || 1)) * 100);
+        stats[id].instep = Math.round((maxDepth / (boneLen || 1)) * 100);
+        if (isSessionActive) { stats[id].instepHistory.push(stats[id].instep); stats[id].balHistory.push(stats[id].balance); }
+        
+        // Iscrtavanje same konture (ivice detektovanog stopala)
+        const out = tCtx.createImageData(box, box);
+        for (let y = 2; y < box-2; y++) {
+            for (let x = 2; x < box-2; x++) {
+                const li = y * box + x;
+                if (mask[li] === 1 && (mask[li-1] === 0 || mask[li+1] === 0 || mask[li-box] === 0 || mask[li+box] === 0)) {
+                    const pi = li * 4; out.data[pi] = parseInt(color.slice(1,3),16); out.data[pi+1] = parseInt(color.slice(3,5),16); out.data[pi+2] = parseInt(color.slice(5,7),16); out.data[pi+3] = 200; 
+                }
+            }
+        }
+        tCtx.putImageData(out, 0, 0);
+        canvasCtx.save(); canvasCtx.filter = 'blur(1px)'; canvasCtx.drawImage(temp, sX, sY); canvasCtx.restore();
+    }
+
+    // Računanje ugla između tri tačke u 2D prostoru
+    function get2DAngleFixed(a, b, c) {
+        const angA = Math.atan2(a.y - b.y, a.x - b.x);
+        const angC = Math.atan2(c.y - b.y, c.x - b.x);
+        let angle = Math.abs((angA - angC) * (180 / Math.PI));
+        return angle > 180 ? 360 - angle : angle;
+    }
+
+    // Obrada pokreta: filtriranje uglova, brojanje ponavljanja i detekcija stanja (flex/point)
+    function processExercise(id, angle, currentAnkle) {
+      const s = stats[id], prefix = id.charAt(0);
+      
+      // Pokretni prosek za stabilizaciju skakanja uglova
+      s.filterBuffer.push(angle);
+      if (s.filterBuffer.length > 3) s.filterBuffer.shift();
+      const smoothAngle = Math.round(s.filterBuffer.reduce((a, b) => a + b) / s.filterBuffer.length);
+
+      if (!s.lastPos) { s.lastPos = {x: currentAnkle.x, y: currentAnkle.y}; return smoothAngle; }
+      s.velocity = Math.sqrt((currentAnkle.x - s.lastPos.x)**2 + (currentAnkle.y - s.lastPos.y)**2) * 1000;
+      s.lastPos = {x: currentAnkle.x, y: currentAnkle.y};
+
+      if (!isSessionActive) return smoothAngle;
+      
+      sessionData.push(smoothAngle);
       if (smoothAngle < s.sMin) { s.sMin = smoothAngle; document.getElementById(prefix+'-min').innerText = smoothAngle + "°"; }
       if (smoothAngle > s.sMax) { s.sMax = smoothAngle; document.getElementById(prefix+'-max').innerText = smoothAngle + "°"; }
-
-      // Logički krug: FLEX -> POINT -> BROJANJE
+      
+      // Zvučni signal za dobar "point" (ispod 100 stepeni)
+      if (smoothAngle <= 100 && !s.achieved) { playBeep(); s.achieved = true; }
+      else if (smoothAngle > 115) s.achieved = false;
+      
+      // Logika za detekciju jednog punog ponavljanja
       if (s.state === 'FLEXING') {
-        if (smoothAngle < s.tMin) { s.tMin = smoothAngle; s.tMax = smoothAngle; }
-        if (smoothAngle > s.tMin + 3) s.state = 'POINTING';
+        if (smoothAngle > s.tMax) { s.tMax = smoothAngle; s.tMin = smoothAngle; }
+        if (smoothAngle < s.tMax - 10) s.state = 'POINTING';
       } else if (s.state === 'POINTING') {
-        if (smoothAngle > s.tMax) s.tMax = smoothAngle;
-        if (smoothAngle < s.tMax - 3) {
-          if ((s.tMax - s.tMin) >= MIN_RANGE_TRIGGER) {
-            s.reps++;
-            document.getElementById(prefix + '-count').innerText = s.reps;
-          }
-          s.tMin = smoothAngle; s.tMax = smoothAngle; s.state = 'FLEXING';
+        if (smoothAngle < s.tMin) s.tMin = smoothAngle;
+        if (smoothAngle > s.tMin + 10) {
+          if ((s.tMax - s.tMin) >= 20) { s.reps++; document.getElementById(prefix + '-count').innerText = s.reps; }
+          s.tMax = smoothAngle; s.tMin = smoothAngle; s.state = 'FLEXING';
         }
       }
       return smoothAngle;
     }
 
-    // Obrada rezultata sa MediaPipe modela
+    // Glavna funkcija koja se izvršava za svaki frejm sa kamere
     function onResults(results) {
       canvasCtx.save();
-      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
-      canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
-
+      canvasCtx.clearRect(0, 0, 1280, 720);
+      canvasCtx.drawImage(results.image, 0, 0, 1280, 720);
+      let frameImg = bgData ? canvasCtx.getImageData(0,0,1280,720) : null;
+      
       if (results.poseLandmarks) {
         const lm = results.poseLandmarks;
+        // Određivanje koja noga je "aktivna" (koja je bliža kameri ili u pokretu)
+        const activeLeg = (get2DAngleFixed(lm[23], lm[25], lm[27]) >= get2DAngleFixed(lm[24], lm[26], lm[28])) ? 'left' : 'right';
         
-        // Detekcija koja noga je aktivna (ona koja je ispravljenija u kolenu)
-        const lKnee = get2DAngle(lm[23], lm[25], lm[27]);
-        const rKnee = get2DAngle(lm[24], lm[26], lm[28]);
-        const activeLeg = (lKnee >= rKnee) ? 'left' : 'right';
+        [{side:'left', h:23, k:25, a:27, t:31, el:'l-val', color: '#00fbff'},
+         {side:'right', h:24, k:26, a:28, t:32, el:'r-val', color: '#ff00ea'}].forEach(leg => {
+          const card = document.getElementById(leg.side[0] + '-card');
+          if (activeLeg !== leg.side) { card.className = 'card inactive'; return; }
+          card.className = 'card active-measuring';
 
-        const configs = [{ id: 'left', h: 23, k: 25, a: 27, t: 31, el: 'l-val' },
-                         { id: 'right', h: 24, k: 26, a: 28, t: 32, el: 'r-val' }];
+          // Proračun pozicije virtuelne pete radi preciznijeg ugla skočnog zgloba
+          const shinVec = { x: lm[leg.a].x - lm[leg.k].x, y: lm[leg.a].y - lm[leg.k].y };
+          const dir = (lm[leg.h].x > lm[leg.a].x) ? 1 : -1;
+          const vHeel = { x: lm[leg.a].x + (shinVec.x * 0.15) + (0.015 * dir), y: lm[leg.a].y + (shinVec.y * 0.20) };
 
-        configs.forEach(leg => {
-          const isAct = (activeLeg === leg.id);
-          const card = document.getElementById(leg.id[0] + '-card');
-          const display = document.getElementById(leg.el);
+          const rawAngle = get2DAngleFixed(lm[leg.k], vHeel, lm[leg.t]);
+          const smoothAngle = processExercise(leg.el, rawAngle, lm[leg.a]);
+          document.getElementById(leg.el).innerText = smoothAngle + "°";
           
-          if (!isAct) { 
-            card.className = 'card inactive'; 
-            display.innerText = "--"; 
-            stats[leg.el].lastAngle = null; 
-            return; 
+          // Iscrtavanje grafičkog interfejsa (overlay) unutar samog videa tokom snimanja
+          if (isSessionActive && sessionData.length > 2) {
+            const xOff = 1000, yOff = 50;
+            canvasCtx.fillStyle = "rgba(40,40,40,0.85)";
+            canvasCtx.fillRect(xOff - 10, yOff - 10, 280, 180);
+            
+            canvasCtx.fillStyle = leg.color;
+            canvasCtx.font = "bold 14px sans-serif";
+            canvasCtx.fillText(leg.side.toUpperCase() + " NOGA", xOff, yOff + 10);
+            
+            canvasCtx.fillStyle = "#fff";
+            canvasCtx.font = "13px monospace";
+            canvasCtx.fillText(`ANGLE: ${smoothAngle}°  REPS: ${stats[leg.el].reps}`, xOff, yOff + 100);
+            canvasCtx.fillText(`INSTEP (ARCH): ${stats[leg.el].instep}%`, xOff, yOff + 120);
+            canvasCtx.fillText(`BALANCE (S/W): ${stats[leg.el].balance}%`, xOff, yOff + 135);
+            canvasCtx.fillText(`VELO (SHARP): ${Math.round(stats[leg.el].velocity)}`, xOff, yOff + 150);
+
+            // Mali grafikon unutar videa
+            canvasCtx.beginPath();
+            canvasCtx.strokeStyle = leg.color;
+            canvasCtx.lineWidth = 2;
+            const slice = sessionData.slice(-60);
+            slice.forEach((val, i) => {
+              const gx = xOff + (i * 4);
+              const gy = yOff + 80 - ((val - 80) / (150 - 80) * 70);
+              if(i === 0) canvasCtx.moveTo(gx, gy); else canvasCtx.lineTo(gx, gy);
+            });
+            canvasCtx.stroke();
           }
 
-          // Kalkulacija virtuelne pete radi preciznijeg ugla skočnog zgloba
-          const direction = (lm[leg.h].x > lm[leg.a].x) ? 1 : -1;
-          const virtualHeel = { x: lm[leg.a].x + (0.012 * direction), y: lm[leg.a].y + 0.022 };
-          const rawAngle = get2DAngle(lm[leg.k], virtualHeel, lm[leg.t]);
+          if (bgData) drawFootContourAndMetrics(frameImg, lm[leg.a], lm[leg.t], leg.color, leg.el);
           
-          const smoothAngle = processExercise(leg.el, rawAngle);
+          // Provera "Sickling-a" (da li stopalo beži u stranu u odnosu na potkolenicu)
+          const isSickling = Math.abs(lm[leg.t].x - lm[leg.a].x) > 0.08;
+          card.classList.toggle('is-sickling', isSickling);
           
-          card.className = 'card active-measuring';
-          display.innerText = (smoothAngle || Math.round(rawAngle)) + "°";
-
-          // Iscrtavanje skeleta na ekranu
-          const pts = [lm[leg.k], virtualHeel, lm[leg.t]].map(p => ({x: p.x * 1280, y: p.y * 720}));
-          canvasCtx.lineWidth = 15; canvasCtx.lineCap = 'round';
-          canvasCtx.strokeStyle = (leg.id === 'left') ? '#00fbff' : '#ff00ea';
-          canvasCtx.beginPath(); canvasCtx.moveTo(pts[0].x, pts[0].y); canvasCtx.lineTo(pts[1].x, pts[1].y); canvasCtx.stroke();
-          canvasCtx.strokeStyle = "#fff200";
-          canvasCtx.beginPath(); canvasCtx.moveTo(pts[1].x, pts[1].y); canvasCtx.lineTo(pts[2].x, pts[2].y); canvasCtx.stroke();
+          // Iscrtavanje linija skeleta (potkolenica i stopalo)
+          const p = [lm[leg.k], vHeel, lm[leg.t]].map(v => ({x: v.x * 1280, y: v.y * 720}));
+          canvasCtx.lineWidth = 14; canvasCtx.lineCap = 'round'; canvasCtx.strokeStyle = leg.color;
+          canvasCtx.beginPath(); canvasCtx.moveTo(p[0].x, p[0].y); canvasCtx.lineTo(p[1].x, p[1].y); canvasCtx.stroke();
+          canvasCtx.strokeStyle = isSickling ? "#ff4444" : (smoothAngle <= 100 ? "#00ff44" : "#fff200");
+          canvasCtx.beginPath(); canvasCtx.moveTo(p[1].x, p[1].y); canvasCtx.lineTo(p[2].x, p[2].y); canvasCtx.stroke();
         });
       }
       canvasCtx.restore();
     }
 
-    // Inicijalizacija modela sa visokom preciznošću (modelComplexity: 2)
+    // Podešavanje MediaPipe Pose modela
     const pose = new Pose({locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${f}`});
-    pose.setOptions({ modelComplexity: 2, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+    pose.setOptions({ modelComplexity: 2, minDetectionConfidence: 0.8, minTrackingConfidence: 0.8 });
     pose.onResults(onResults);
+    
+    // Pokretanje kamere
     new Camera(videoElement, { onFrame: async () => await pose.send({image: videoElement}), width: 1280, height: 720 }).start();
   </script>
 </body>
